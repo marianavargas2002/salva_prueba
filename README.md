@@ -132,3 +132,76 @@ pipeline con datos con el mismo formato que los de producción (fechas
 mixtas incluidas). Solo se valida el entrenamiento base (3 variantes); el
 grid search y Optuna son extensiones más allá del mínimo de 5.4 y su
 validación cruzada es más frágil con una muestra tan chica.
+
+## Servir el modelo (inferencia)
+
+```powershell
+python scripts\serve.py
+```
+
+Levanta una API con **FastAPI** en `http://127.0.0.1:8000`, que carga el
+modelo registrado bajo el alias `@produccion` (`models:/ecg_clasificador@produccion`)
+directamente desde el Model Registry de MLflow — no una copia local ni una
+versión fija. Endpoints:
+
+- `GET /salud` — confirma que el modelo cargó y devuelve qué versión está
+  sirviendo.
+- `POST /predecir` — recibe datos clínicos + la señal ECG cruda (no las
+  estadísticas ya calculadas, esas las calcula la API internamente
+  reusando `salva_ecg.features.extraer_features_senal`, la misma función
+  que usa el entrenamiento) y devuelve la predicción:
+
+```powershell
+$body = @{
+    id_paciente = "P0001"
+    edad_paciente = 55
+    sexo = "M"
+    peso_kg = 80.0
+    altura_cm = 175.0
+    frecuencia_cardiaca_media_bpm = 90.0
+    senal_ecg_mv = @(0.01, -0.02, 0.03)  # la señal completa en la práctica
+} | ConvertTo-Json
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/predecir" -Method Post -ContentType "application/json" -Body $body
+```
+
+**Conexión con el pipeline de entrenamiento, sin reescribir la API:**
+cuando `scripts/select_best_model.py` reasigna el alias `@produccion` a una
+versión nueva del modelo, lo único que hace falta para que la API sirva esa
+versión es reiniciar el proceso (`python scripts\serve.py` vuelve a
+arrancar y carga el modelo vigente en ese momento) — cero cambios de
+código. `GET /salud` permite confirmar en cualquier momento qué versión
+está activa.
+
+**Manejo de errores:** `422` automático (FastAPI/Pydantic) si falta un
+campo, el tipo no calza, o `senal_ecg_mv` viene vacía; `500` con mensaje
+genérico si la predicción falla por una causa inesperada (el detalle real
+queda en el log del servidor vía `logging`, no se expone al cliente).
+
+## Monitoreo: drift de datos con Evidently
+
+Cada `POST /predecir` exitoso queda registrado en `logs/predicciones.jsonl`
+(no versionado, es dato de runtime): timestamp, un hash de `id_paciente`
+(nunca el id real — es dato clínico sensible y para drift solo importan
+las distribuciones), las features usadas, y la predicción.
+
+```powershell
+python scripts\check_drift.py
+```
+
+Compara la distribución de las features en `logs/predicciones.jsonl`
+contra el dataset de referencia (`data/raw/dataset_prueba_tecnica/`) con
+**Evidently** (`DataDriftPreset`, test de Kolmogorov-Smirnov para
+numéricas, Z-test para `sexo`), genera un reporte HTML en
+`reports/drift/` (sí se versiona — son estadísticas agregadas, sin datos
+de pacientes identificables), e imprime un resumen en consola. Si más del
+30% de las columnas muestran drift, termina con código de salida `1`
+(pensado para engancharse a una alerta más adelante). Con menos de 10
+predicciones registradas, no compara nada — evita conclusiones de una
+muestra minúscula.
+
+**Qué falta para producción real (documentado, no implementado):** este
+chequeo se corre manualmente porque la API vive solo en `127.0.0.1`. Para
+automatizarlo con un workflow programado de GitHub Actions (`on:
+schedule:`), la API tendría que estar desplegada en algún lugar accesible
+desde internet (ahí es donde entrarían Docker/Azure, sección 6) — GitHub
+no puede leer un archivo del disco de una laptop local.

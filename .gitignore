@@ -21,6 +21,9 @@ mlruns/
 mlartifacts/
 mlflow.db
 
+# Logs de produccion (datos de runtime, no codigo)
+logs/
+
 # Entorno
 .env
 
