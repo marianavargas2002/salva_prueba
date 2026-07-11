@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -8,13 +9,20 @@ from sklearn.model_selection import train_test_split
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from salva_ecg.data import load_pacientes
-from salva_ecg.features import construir_dataset, CATEGORICAS, NUMERICAS
-from salva_ecg.train import RANDOM_STATE, construir_preprocesador, entrenar_y_registrar, obtener_variantes
+from salva_ecg.data import load_pacientes  # noqa: E402
+from salva_ecg.features import construir_dataset, CATEGORICAS, NUMERICAS  # noqa: E402
+from salva_ecg.train import (  # noqa: E402
+    RANDOM_STATE,
+    construir_preprocesador,
+    entrenar_y_registrar,
+    obtener_variantes,
+)
 
 load_dotenv()
 
-RAW_DIR = PROJECT_ROOT / "data" / "raw" / "dataset_prueba_tecnica"
+# DATASET_DIR permite apuntar a una muestra chica (ej. en CI); por defecto
+# usa el dataset completo descargado de GCS.
+RAW_DIR = Path(os.environ.get("DATASET_DIR", str(PROJECT_ROOT / "data" / "raw" / "dataset_prueba_tecnica")))
 
 pacientes, report = load_pacientes(RAW_DIR / "pacientes.csv")
 print("Reporte de limpieza:", report)

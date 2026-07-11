@@ -118,3 +118,17 @@ alias es el mecanismo trazable para saber, en cualquier momento, cuál es
 "el modelo autorizado para producción" (`mlflow.pyfunc.load_model("models:/ecg_clasificador@produccion")`).
 La versión registrada queda documentada con la métrica y el run de origen
 en su descripción.
+
+## CI
+
+`.github/workflows/ci.yml` corre en cada push y pull request: instala
+dependencias, linting con **Ruff** (`ruff.toml`), los tests unitarios, y
+valida que `scripts/train.py` (el pipeline de entrenamiento) se ejecuta sin
+errores. Este último paso usa una muestra real de 20 pacientes commiteada en
+`tests/fixtures/dataset_prueba_tecnica/` (vía la variable de entorno
+`DATASET_DIR`) en vez del dataset completo de GCS — así CI no necesita
+credenciales de GCP como secreto, y sigue siendo una validación real del
+pipeline con datos con el mismo formato que los de producción (fechas
+mixtas incluidas). Solo se valida el entrenamiento base (3 variantes); el
+grid search y Optuna son extensiones más allá del mínimo de 5.4 y su
+validación cruzada es más frágil con una muestra tan chica.

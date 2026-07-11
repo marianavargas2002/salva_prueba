@@ -12,9 +12,14 @@ from sklearn.model_selection import train_test_split
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from salva_ecg.data import load_pacientes
-from salva_ecg.features import construir_dataset, CATEGORICAS, NUMERICAS
-from salva_ecg.train import RANDOM_STATE, construir_preprocesador, entrenar_con_grid_search, obtener_grids
+from salva_ecg.data import load_pacientes  # noqa: E402
+from salva_ecg.features import construir_dataset, CATEGORICAS, NUMERICAS  # noqa: E402
+from salva_ecg.train import (  # noqa: E402
+    RANDOM_STATE,
+    construir_preprocesador,
+    entrenar_con_grid_search,
+    obtener_grids,
+)
 
 load_dotenv()
 
