@@ -1,0 +1,27 @@
+# Credenciales
+credentials/
+*.json
+
+# Datos (se consumen desde GCS, ver README)
+data/raw/
+data/processed/
+2_dataset_prueba_tecnica_candidato.zip
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# MLflow
+mlruns/
+mlartifacts/
+
+# Entorno
+.env
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
