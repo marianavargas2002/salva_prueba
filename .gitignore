@@ -10,13 +10,16 @@ data/processed/
 # Python
 __pycache__/
 *.pyc
+salva/
 .venv/
 venv/
 *.egg-info/
+.pytest_cache/
 
 # MLflow
 mlruns/
 mlartifacts/
+mlflow.db
 
 # Entorno
 .env
