@@ -89,3 +89,32 @@ python scripts\train_optuna.py
   objetivo (`recall` en CV) quedan como tabla adjunta al run en MLflow
   (`optuna_trials.json`), y el run final se etiqueta `tipo=optuna_recall`
   para distinguirlo de las corridas base y del grid search (`tipo=grid_search`).
+
+## Pipeline completo (un solo comando)
+
+```powershell
+python scripts\pipeline.py
+```
+
+Corre en orden: descarga de datos, tests, entrenamiento base, grid search,
+Optuna, y selección/promoción del modelo de producción. Se detiene en el
+primer paso que falle. Es un script Python (no un Makefile) porque `make`
+no viene instalado por defecto en Windows y así todo el proyecto queda en
+un solo lenguaje.
+
+### Selección del modelo de producción
+
+```powershell
+python scripts\select_best_model.py
+```
+
+Compara todas las corridas del experimento `ecg_clasificacion` (base, grid
+search y Optuna) con un criterio explícito: **mayor recall de la clase
+Anormal en test**, desempatando por `f1` y luego por `roc_auc` (con un test
+set de 100 filas varios modelos pueden empatar exacto en recall/f1). El
+ganador queda registrado en el **Model Registry de MLflow** bajo el nombre
+`ecg_clasificador`, con el alias `@produccion` apuntando a esa versión — ese
+alias es el mecanismo trazable para saber, en cualquier momento, cuál es
+"el modelo autorizado para producción" (`mlflow.pyfunc.load_model("models:/ecg_clasificador@produccion")`).
+La versión registrada queda documentada con la métrica y el run de origen
+en su descripción.
