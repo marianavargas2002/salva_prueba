@@ -43,7 +43,13 @@ class PrediccionResponse(BaseModel):
 
 @lru_cache
 def get_model():
-    return mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@{MODEL_ALIAS}")
+    # mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@{MODEL_ALIAS}") falla
+    # con "No such artifact: ''" en esta version de MLflow (bug al resolver
+    # un alias de modelo registrado contra el nuevo esquema de "logged
+    # models"). Resolver primero la version via MlflowClient y cargar por
+    # su `source` (la referencia interna al logged model) si evita el bug.
+    mv = MlflowClient().get_model_version_by_alias(MODEL_NAME, MODEL_ALIAS)
+    return mlflow.sklearn.load_model(mv.source)
 
 
 @lru_cache
