@@ -1,0 +1,77 @@
+name: CD (Azure)
+
+on:
+  workflow_dispatch:
+
+env:
+  RESOURCE_GROUP: rg-salva-ecg
+  LOCATION: eastus
+  ACR_NAME: acrsalvaecg
+  CONTAINER_NAME: aci-salva-ecg
+  IMAGE_NAME: ecg-clasificador
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Login a Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Crear resource group y ACR si no existen
+        run: |
+          az group create --name ${{ env.RESOURCE_GROUP }} --location ${{ env.LOCATION }} --output none
+          ACR_EXISTE=$(az acr list --resource-group ${{ env.RESOURCE_GROUP }} --query "[?name=='${{ env.ACR_NAME }}'].name" --output tsv)
+          if [ -z "$ACR_EXISTE" ]; then
+            az acr create --name ${{ env.ACR_NAME }} --resource-group ${{ env.RESOURCE_GROUP }} --sku Basic --admin-enabled true --output none
+          fi
+
+      - name: Login a ACR con Docker (nativo del runner, sin ACR Tasks)
+        run: az acr login --name ${{ env.ACR_NAME }}
+
+      - name: Preparar mlflow.db con rutas de contenedor
+        # NOTA: mlflow.db/mlruns/ estan gitignored (son estado de runtime local).
+        # Este paso fallara en un checkout limpio de CI a menos que se
+        # provean por otro medio (ej. artifact subido manualmente, o
+        # entrenar de nuevo aqui mismo con credenciales de GCS como secret)
+        # -- no resuelto en esta iteracion, ver README. El despliegue real
+        # y verificado se hizo con scripts/deploy_azure.ps1 localmente.
+        run: python scripts/prepare_docker_context.py
+
+      - name: Build de la imagen
+        run: docker build -t ${{ env.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:latest .
+
+      - name: Push de la imagen al ACR
+        run: docker push ${{ env.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:latest
+
+      - name: Desplegar en Azure Container Instances
+        run: |
+          ACR_USER=$(az acr credential show --name ${{ env.ACR_NAME }} --query username --output tsv)
+          ACR_PASS=$(az acr credential show --name ${{ env.ACR_NAME }} --query "passwords[0].value" --output tsv)
+
+          az container create \
+            --resource-group ${{ env.RESOURCE_GROUP }} \
+            --name ${{ env.CONTAINER_NAME }} \
+            --image "${{ env.ACR_NAME }}.azurecr.io/${{ env.IMAGE_NAME }}:latest" \
+            --os-type Linux \
+            --cpu 1 \
+            --memory 2 \
+            --registry-login-server "${{ env.ACR_NAME }}.azurecr.io" \
+            --registry-username "${ACR_USER}" \
+            --registry-password "${ACR_PASS}" \
+            --ports 8000 \
+            --dns-name-label ${{ env.CONTAINER_NAME }} \
+            --restart-policy Always \
+            --output none
+
+      - name: Mostrar URL publica
+        run: |
+          FQDN=$(az container show --resource-group ${{ env.RESOURCE_GROUP }} --name ${{ env.CONTAINER_NAME }} --query "ipAddress.fqdn" --output tsv)
+          echo "API disponible en: http://${FQDN}:8000/salud"

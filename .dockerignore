@@ -1,0 +1,14 @@
+salva/
+data/
+credentials/
+.git/
+logs/
+notebooks/
+tests/
+.env
+.env.example
+__pycache__/
+reports/
+.pytest_cache/
+*.pyc
+2_dataset_prueba_tecnica_candidato.zip

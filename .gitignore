@@ -20,6 +20,7 @@ venv/
 mlruns/
 mlartifacts/
 mlflow.db
+mlflow_docker.db
 
 # Logs de produccion (datos de runtime, no codigo)
 logs/

@@ -203,5 +203,67 @@ muestra minúscula.
 chequeo se corre manualmente porque la API vive solo en `127.0.0.1`. Para
 automatizarlo con un workflow programado de GitHub Actions (`on:
 schedule:`), la API tendría que estar desplegada en algún lugar accesible
-desde internet (ahí es donde entrarían Docker/Azure, sección 6) — GitHub
-no puede leer un archivo del disco de una laptop local.
+desde internet — justo lo que agrega la siguiente sección (Docker + Azure).
+
+## Docker + Azure Container Instances (bonus, sección 6) — desplegado y verificado
+
+En la rama `feature/docker-azure`. Conteneriza la API y la despliega en
+**Azure Container Instances (ACI)**. Verificado end-to-end contra Azure
+real: la API respondió correctamente desde una IP pública
+(`http://aci-salva-ecg.eastus.azurecontainer.io:8000`).
+
+### `Dockerfile`
+Imagen `python:3.11-slim` con la API y el modelo ya registrado
+(copiados al build — **no** las credenciales de GCP ni el dataset, no
+hacen falta para servir). El modelo queda "congelado" al momento del
+build: para servir una versión nueva de `@produccion`, hay que
+reconstruir y redesplegar la imagen — es el equivalente en Docker a
+"reiniciar el proceso" que ya mencionamos en la sección de inferencia.
+
+### Bugs reales encontrados y resueltos en el camino
+
+1. **`az acr build` bloqueado**: la suscripción de Azure usada (tenant
+   educativo) devuelve `TasksOperationsNotAllowed` — ACR Tasks (build en
+   la nube) está restringido por política en ese tipo de suscripción.
+   Se resuelve construyendo la imagen **localmente** con Docker Desktop
+   en vez de en la nube.
+2. **Rutas absolutas de MLflow rotas dentro del contenedor**: MLflow
+   guarda rutas absolutas de la máquina de origen
+   (`file:///C:/Users/.../mlruns/...`) en `experiments`, `runs` y
+   `logged_models` dentro de `mlflow.db` — al copiar `mlflow.db`/`mlruns/`
+   tal cual a un contenedor Linux con otro `WORKDIR`, el modelo no carga
+   (`No such artifact: ''`). Se resuelve con
+   `scripts/prepare_docker_context.py`, que genera `mlflow_docker.db` (una
+   copia con esas rutas reescritas a `/app`, el `WORKDIR` del contenedor)
+   antes del build.
+3. **Bug de MLflow al cargar por alias de modelo registrado**: incluso con
+   las rutas corregidas, `mlflow.sklearn.load_model("models:/nombre@alias")`
+   seguía fallando — pero cargar por el `model_version.source` resuelto
+   explícitamente (`models:/m-<id>`, la referencia interna al "logged
+   model") sí funciona. `src/salva_ecg/api.py` (`get_model()`) usa ese
+   workaround, documentado en el propio código.
+4. **`az container create` con la CLI 2.88.0** exige explícitamente
+   `--os-type Linux` y `--cpu`/`--memory` (versiones más viejas de la CLI
+   no lo requerían) — sin esos flags falla con `InvalidOsType` /
+   `ResourceRequestsNotSpecified`.
+
+### Desplegar (verificado, requiere Docker Desktop + `az login`)
+
+```powershell
+az login   # una sola vez, interactivo
+.\scripts\deploy_azure.ps1
+```
+
+El script: prepara `mlflow_docker.db` → crea el resource group y el ACR si
+no existen → hace `docker build` + `docker push` local (no usa `az acr
+build`, evita el bloqueo de ACR Tasks) → crea/actualiza el contenedor en
+ACI. Al final imprime la URL pública.
+
+### `.github/workflows/cd.yml` (alternativa, con una limitación pendiente)
+Mismo flujo pero disparado desde GitHub Actions (`workflow_dispatch`,
+necesita el secret `AZURE_CREDENTIALS` — un service principal:
+`az ad sp create-for-rbac --name "sp-salva-ecg" --role contributor --scopes /subscriptions/<id> --sdk-auth`).
+**Limitación no resuelta**: `mlflow.db`/`mlruns/` están gitignored (son
+estado de runtime local), así que un checkout limpio de CI no los tiene —
+el build fallaría ahí. El despliegue real y verificado se hizo con el
+script local, no con este workflow.
